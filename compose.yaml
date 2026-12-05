@@ -1,0 +1,32 @@
+# Indian Market Data Platform — production stack
+#
+# A background worker: it calls out to Yahoo Finance and Hugging Face, and
+# nothing calls in. So per server standards it publishes NO ports and needs no
+# Cloudflare Tunnel route. /health is reachable only inside the container /
+# compose network (used by the healthcheck).
+#
+#   docker compose up -d --build
+#   docker compose logs -f
+#   docker inspect --format '{{.State.Health.Status}}' market-data
+
+services:
+  market-data:
+    build: .
+    image: market-data-platform:latest
+    container_name: market-data
+    restart: unless-stopped
+    init: true                 # forward SIGTERM to the sync subprocess, reap zombies
+    stop_grace_period: 60s
+    env_file:
+      - path: .env
+        required: true
+    environment:
+      DATA_DIR: /app/data      # fixed inside the container; ignore any host path in .env
+    volumes:
+      - market-data:/app/data
+    # No `ports:` — a worker must not publish ports (server standards).
+    mem_limit: 4g              # pandas + parallel downloads; A1.Flex has headroom
+    # Log rotation comes from the server's Docker daemon config (server standards).
+
+volumes:
+  market-data:

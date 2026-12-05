@@ -44,6 +44,16 @@ class Settings(BaseSettings):
     hf_token: str = ""                  # Write-access token (HF_TOKEN env var)
     hf_private: bool = False            # Whether the HF dataset repo is private
 
+    # --- Scheduler (market-data schedule) ---
+    sync_timezone: str = "Asia/Kolkata"  # Zone SYNC_TIME is read in (never the host TZ)
+    sync_time: str = "06:30"             # HH:MM — before NSE opens, prior day's bar is final
+    sync_days: str = "tue,wed,thu,fri,sat"  # Morning after each trading day
+    sync_catch_up: bool = True           # On start, run now if the last slot was missed
+    sync_timeout_hours: float = 4.0      # Kill a run that takes longer than this
+    sync_retries: int = 2                # Extra attempts after a failed run
+    sync_retry_wait_secs: float = 300.0  # Wait between attempts (be gentle with yfinance)
+    health_port: int = 8080              # Internal /health port (not published)
+
     @field_validator("data_dir", mode="before")
     @classmethod
     def resolve_data_dir(cls, v: str | Path) -> Path:

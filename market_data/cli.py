@@ -515,7 +515,7 @@ def sync(
 ) -> None:
     """Full sync pipeline: pull from HF → discover → download → validate → push.
 
-    This is the primary command used by GitHub Actions for daily automation.
+    Run on a schedule in production by `market-data schedule` (see compose.yaml).
     """
     settings, logger_inst, store, catalog = _init()
 
@@ -707,6 +707,32 @@ def sync(
     )
 
     catalog.close()
+
+
+@app.command()
+def schedule() -> None:
+    """Run the daily sync on a schedule and serve /health (the Docker entrypoint)."""
+    settings = get_settings()
+    settings.ensure_directories()
+    setup_logging(log_level=settings.log_level, logs_dir=settings.logs_dir)
+
+    from market_data.scheduler import Scheduler, serve
+
+    if not settings.hf_repo_id or not settings.hf_token:
+        console.print("[red]✗[/red] HF_REPO_ID and HF_TOKEN must be set to run the scheduler.")
+        raise typer.Exit(code=1)
+
+    scheduler = Scheduler(
+        state_path=settings.data_dir / "scheduler_state.json",
+        tz=settings.sync_timezone,
+        at=settings.sync_time,
+        days=settings.sync_days,
+        catch_up=settings.sync_catch_up,
+        timeout_hours=settings.sync_timeout_hours,
+        retries=settings.sync_retries,
+        retry_wait_secs=settings.sync_retry_wait_secs,
+    )
+    serve(scheduler, port=settings.health_port)
 
 
 @app.callback()

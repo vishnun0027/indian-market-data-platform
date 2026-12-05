@@ -286,7 +286,7 @@ configs:
 # Indian Market Data (NSE/BSE)
 
 Production-grade historical OHLCV dataset for Indian financial markets.
-Auto-updated daily via GitHub Actions.
+Auto-updated after each Indian trading day.
 
 ## Dataset Summary
 
