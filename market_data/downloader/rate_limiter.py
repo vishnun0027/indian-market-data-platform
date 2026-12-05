@@ -51,6 +51,7 @@ class RateLimiter:
         self._last_call_time = 0.0
         self._last_throttle_time = 0.0
         self._throttle_count = 0
+        self._paused_until = 0.0
         self._lock = threading.Lock()
 
     @property
@@ -73,6 +74,12 @@ class RateLimiter:
         with self._lock:
             self._maybe_recover()
 
+            # Honour a pause requested via pause() (applies to every worker,
+            # since they all queue on this lock)
+            pause_left = self._paused_until - time.monotonic()
+            if pause_left > 0:
+                time.sleep(pause_left)
+
             now = time.monotonic()
             interval = self._jittered_interval()
             elapsed = now - self._last_call_time
@@ -82,6 +89,11 @@ class RateLimiter:
                 time.sleep(wait_time)
 
             self._last_call_time = time.monotonic()
+
+    def pause(self, seconds: float) -> None:
+        """Hold every caller of acquire() for ``seconds`` from now (non-blocking)."""
+        with self._lock:
+            self._paused_until = max(self._paused_until, time.monotonic() + seconds)
 
     def report_throttle(self) -> None:
         """Signal that a throttle / rate-limit was detected.

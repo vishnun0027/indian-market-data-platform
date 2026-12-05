@@ -4,8 +4,6 @@ from __future__ import annotations
 
 from datetime import date
 
-import pytest
-
 from market_data.assets.models import AssetInfo, AssetType, Exchange
 
 

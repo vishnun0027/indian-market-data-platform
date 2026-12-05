@@ -5,7 +5,7 @@ Market data ingestion platform for Indian financial markets, built for backtesti
 ## Features
 
 - **Asset discovery**: NSE/BSE equities, indices, ETFs, commodities and forex pairs
-- **Incremental download**: resumes from each asset's last date, with parallel workers, rate limiting and pauses to avoid being blocked
+- **Incremental download**: resumes from each asset's last date, with parallel workers, rate limiting and automatic slow-down when Yahoo throttles
 - **Parquet storage** with a DuckDB metadata catalog
 - **Validation**: duplicates, OHLC consistency, missing values, volume anomalies, trading-day gaps
 - **Hugging Face sync**: each run pulls the dataset, updates it and pushes it back
@@ -20,13 +20,16 @@ market-data schedule            (Docker service, restart: unless-stopped)
  ├─ GET /health                 (internal port 8080, never published)
  └─ at SYNC_TIME on SYNC_DAYS → market-data sync
       1. pull   dataset from Hugging Face → /app/data
-      2. discover asset universe
+                (skipped when the local copy is already at the latest commit)
+      2. discover asset universe (only when older than DISCOVER_MAX_AGE_DAYS, default 7)
       3. download new bars since each asset's last date (yfinance)
       4. validate
       5. push   /app/data → Hugging Face (logs and *.duckdb excluded)
 ```
 
-Each run pulls the dataset before doing anything else, so a server can be rebuilt with no data and lose nothing that matters. The only things kept locally are the DuckDB catalog (download and validation history) and `scheduler_state.json`.
+The server records which Hugging Face commit its local copy matches (`.hf_sync_state.json`). The next run compares that with the latest commit: if they match, which is normal when this server made the last push, the pull is skipped. Otherwise it pulls that exact commit. Every push is **conditional** on that commit: if anything else pushed in between, the push is rejected instead of overwriting the other data, and the scheduler's retry pulls first. Use `--force-pull` to re-download anyway.
+
+A server can be rebuilt with no data and lose nothing that matters: with no local copy, the first run pulls everything. The only things kept only on the server are the DuckDB catalog (download and validation history), `scheduler_state.json` and `.hf_sync_state.json`.
 
 ### Schedule
 
@@ -37,7 +40,7 @@ Each run pulls the dataset before doing anything else, so a server can be rebuil
 | `SYNC_DAYS` | `tue,wed,thu,fri,sat` | The morning after each trading day (Mon–Fri) |
 | `SYNC_CATCH_UP` | `true` | On start, run immediately if the most recent scheduled run was missed |
 | `SYNC_RETRIES` / `SYNC_RETRY_WAIT_SECS` | `2` / `300` | Retry failed runs without hammering yfinance |
-| `SYNC_TIMEOUT_HOURS` | `4` | A full sync of 2,400+ stocks takes about 2 hours |
+| `SYNC_TIMEOUT_HOURS` | `2` | A daily run takes about 25 min; a first run on an empty server about 1.5 h. A stuck run is stopped and retried |
 
 The container sets `TZ=Asia/Kolkata`, so "today" in the downloader is the Indian date. The download end date is exclusive, so each run fetches bars up to and including the previous day.
 
@@ -120,6 +123,15 @@ uv run market-data sync --skip-push  # full pipeline without publishing
 uv run pytest
 ```
 
+## CI
+
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml) runs on every push to `main` and every pull request, on GitHub's ARM runners (the same architecture as production):
+
+1. **Lint & test**: `uv sync --locked` (fails if `uv.lock` is out of date), `ruff check .`, `pytest`.
+2. **Image**: builds the `linux/arm64` image, checks the native dependencies load, and starts the scheduler with fake credentials to confirm it reports healthy.
+
+CI uses no secrets and deploys nothing. Deploys stay manual: `git pull && docker compose up -d --build` on the server, after CI is green.
+
 ## CLI commands
 
 | Command | Description |
@@ -129,7 +141,7 @@ uv run pytest
 | `market-data validate` | Run data quality checks |
 | `market-data clean` | Repair OHLC anomalies |
 | `market-data status` | Show catalog summary |
-| `market-data sync` | Full pipeline: pull → discover → download → validate → push (`--type`, `--skip-discover`, `--skip-validate`, `--skip-push`) |
+| `market-data sync` | Full pipeline: pull → discover → download → validate → push (`--type`, `--skip-discover`, `--force-discover`, `--force-pull`, `--skip-validate`, `--skip-push`) |
 | `market-data push-hf` | One-off push to Hugging Face |
 | `market-data schedule` | Run `sync` on the schedule and serve `/health` (the container entrypoint) |
 
@@ -143,9 +155,10 @@ See [`.env.example`](.env.example) for every setting. The most important ones:
 | `HF_REPO_ID` | `vishnun0027/indian-market-historical-ohlcv` | Dataset repo |
 | `HF_PRIVATE` | `false` | Create the repo as private if it doesn't exist yet |
 | `SYNC_*` | see [Schedule](#schedule) | Scheduler settings |
+| `DISCOVER_MAX_AGE_DAYS` | `7` | Re-run asset discovery only when the universe is older than this (`0` = every run) |
 | `MAX_WORKERS` | `4` | Parallel download threads |
 | `RATE_LIMIT_PER_SECOND` | `2.0` | yfinance request rate |
-| `BATCH_COOLDOWN_SIZE` / `_SECS` | `50` / `30` | Pause after every N downloads to avoid being blocked |
+| `BATCH_COOLDOWN_SIZE` / `_SECS` | `0` (off) / `30` | Optional: pause all workers after every N downloads |
 | `DATA_DIR` | `./data` | Local runs only; always `/app/data` in Docker |
 
 ## Technology stack

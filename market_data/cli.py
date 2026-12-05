@@ -9,10 +9,8 @@ Usage:
 
 from __future__ import annotations
 
-import logging
 from datetime import date
 from pathlib import Path
-from typing import Optional
 
 import typer
 from rich.console import Console
@@ -55,7 +53,8 @@ def discover() -> None:
     console.print(
         Panel(
             "[bold cyan]Asset Discovery[/bold cyan]\n"
-            "Discovering NSE equities, BSE equities, indices, ETFs, commodities, and forex pairs...",
+            "Discovering NSE equities, BSE equities, indices, ETFs, commodities, "
+            "and forex pairs...",
             title="Market Data Platform",
         )
     )
@@ -91,27 +90,27 @@ def discover() -> None:
 
 @app.command()
 def download(
-    symbols: Optional[str] = typer.Option(
+    symbols: str | None = typer.Option(
         None,
         "--symbols", "-s",
         help="Comma-separated symbols to download (e.g. RELIANCE,TCS,INFY). Default: all.",
     ),
-    start: Optional[str] = typer.Option(
+    start: str | None = typer.Option(
         None,
         "--start",
         help="Start date (YYYY-MM-DD). Default: earliest available / resume.",
     ),
-    end: Optional[str] = typer.Option(
+    end: str | None = typer.Option(
         None,
         "--end",
         help="End date (YYYY-MM-DD). Default: today.",
     ),
-    asset_type: Optional[str] = typer.Option(
+    asset_type: str | None = typer.Option(
         None,
         "--type", "-t",
         help="Filter by asset type: EQUITY, INDEX, ETF, COMMODITY, FOREX",
     ),
-    workers: Optional[int] = typer.Option(
+    workers: int | None = typer.Option(
         None,
         "--workers", "-w",
         help="Number of parallel download workers (overrides config)",
@@ -237,10 +236,13 @@ def download(
 
 @app.command()
 def validate(
-    symbols: Optional[str] = typer.Option(
+    symbols: str | None = typer.Option(
         None,
         "--symbols", "-s",
-        help="Comma-separated symbols to validate (e.g. RELIANCE,TCS,INFY). Default: all with data.",
+        help=(
+            "Comma-separated symbols to validate (e.g. RELIANCE,TCS,INFY). "
+            "Default: all with data."
+        ),
     ),
 ) -> None:
     """Run data quality validation on stored data."""
@@ -311,7 +313,7 @@ def validate(
 
 @app.command()
 def clean(
-    symbols: Optional[str] = typer.Option(
+    symbols: str | None = typer.Option(
         None,
         "--symbols", "-s",
         help="Comma-separated symbols to clean (default: all stored assets)",
@@ -439,12 +441,12 @@ def status() -> None:
 
 @app.command(name="push-hf")
 def push_hf(
-    repo_id: Optional[str] = typer.Option(
+    repo_id: str | None = typer.Option(
         None,
         "--repo-id", "-r",
         help="HuggingFace dataset repo ID (e.g. username/indian-market-data). Overrides config.",
     ),
-    message: Optional[str] = typer.Option(
+    message: str | None = typer.Option(
         None,
         "--message", "-m",
         help="Commit message for the HuggingFace push.",
@@ -480,19 +482,29 @@ def push_hf(
     catalog.close()
 
 
+def _universe_age_days(path: Path) -> float | None:
+    """Age of the asset universe file in days, or None if it doesn't exist."""
+    import time
+
+    try:
+        return (time.time() - path.stat().st_mtime) / 86400
+    except FileNotFoundError:
+        return None
+
+
 @app.command()
 def sync(
-    repo_id: Optional[str] = typer.Option(
+    repo_id: str | None = typer.Option(
         None,
         "--repo-id", "-r",
         help="HuggingFace dataset repo ID. Overrides config.",
     ),
-    asset_type: Optional[str] = typer.Option(
+    asset_type: str | None = typer.Option(
         None,
         "--type", "-t",
         help="Filter by asset type: EQUITY, INDEX, ETF, COMMODITY, FOREX",
     ),
-    workers: Optional[int] = typer.Option(
+    workers: int | None = typer.Option(
         None,
         "--workers", "-w",
         help="Number of parallel download workers (overrides config)",
@@ -511,6 +523,16 @@ def sync(
         False,
         "--skip-push",
         help="Skip pushing to HuggingFace (download only).",
+    ),
+    force_discover: bool = typer.Option(
+        False,
+        "--force-discover",
+        help="Run discovery even if the asset universe is newer than DISCOVER_MAX_AGE_DAYS.",
+    ),
+    force_pull: bool = typer.Option(
+        False,
+        "--force-pull",
+        help="Pull from HuggingFace even if the local copy is already at the latest commit.",
     ),
 ) -> None:
     """Full sync pipeline: pull from HF → discover → download → validate → push.
@@ -558,13 +580,26 @@ def sync(
                 pull_subdirs = [subdir]
 
         hf = HuggingFaceSync(repo_id=hf_repo, token=hf_token, private=settings.hf_private)
-        hf.pull_dataset(local_dir=settings.data_dir, subdirs=pull_subdirs)
+        hf.pull_dataset(local_dir=settings.data_dir, subdirs=pull_subdirs, force=force_pull)
         console.print("[green]  ✓[/green] Pull complete")
     else:
         console.print("\n[bold]Step 1/5:[/bold] [dim]Skipped (--skip-push)[/dim]")
 
     # --- Step 2: Discover assets ---
-    if not skip_discover:
+    # Listings change rarely: only re-discover when the universe is stale.
+    universe_age = _universe_age_days(settings.metadata_dir / "asset_universe.parquet")
+    if (
+        not skip_discover
+        and not force_discover
+        and universe_age is not None
+        and universe_age < settings.discover_max_age_days
+    ):
+        console.print(
+            f"\n[bold]Step 2/5:[/bold] [dim]Skipped — asset universe is "
+            f"{universe_age:.1f} days old (refreshes after "
+            f"{settings.discover_max_age_days:g}; --force-discover to override)[/dim]"
+        )
+    elif not skip_discover:
         console.print("\n[bold]Step 2/5:[/bold] Discovering assets...")
         from market_data.assets.discovery import AssetDiscovery
 
@@ -701,7 +736,8 @@ def sync(
     console.print(
         Panel(
             f"[bold green]Sync complete![/bold green]\n"
-            f"Downloaded: {success} | Up-to-date: {skipped} | Failed: {failed} | New rows: {total_rows:,}",
+            f"Downloaded: {success} | Up-to-date: {skipped} | Failed: {failed} | "
+            f"New rows: {total_rows:,}",
             title="Summary",
         )
     )

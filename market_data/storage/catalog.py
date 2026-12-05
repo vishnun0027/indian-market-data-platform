@@ -93,7 +93,6 @@ class DuckDBCatalog:
     # ------------------------------------------------------------------
     def upsert_asset(self, asset: AssetInfo) -> None:
         """Insert or update an asset record."""
-        from datetime import datetime
 
         now = datetime.now()
         self._conn.execute("""
@@ -225,7 +224,8 @@ class DuckDBCatalog:
         ).fetchall()
 
         recent_downloads = self._conn.execute(
-            "SELECT COUNT(*) FROM download_log WHERE download_time > CURRENT_TIMESTAMP - INTERVAL '24 hours'"
+            "SELECT COUNT(*) FROM download_log "
+            "WHERE download_time > CURRENT_TIMESTAMP - INTERVAL '24 hours'"
         ).fetchone()[0]
 
         failed_downloads = self._conn.execute(

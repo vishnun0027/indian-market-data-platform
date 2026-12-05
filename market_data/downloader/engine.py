@@ -12,7 +12,7 @@ import logging
 import random
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -261,7 +261,9 @@ class DownloadEngine:
             "Adj Close": "adj_close",
             "Stock Splits": "stock_splits",
         }
-        df.columns = [column_renames.get(str(c), str(c).lower().replace(" ", "_")) for c in df.columns]
+        df.columns = [
+            column_renames.get(str(c), str(c).lower().replace(" ", "_")) for c in df.columns
+        ]
 
         # Ensure date column is proper datetime
         if "date" in df.columns:
@@ -282,6 +284,25 @@ class DownloadEngine:
         df = df[existing]
 
         return df
+
+    def _maybe_cooldown(self, success_counter: int) -> None:
+        """Pause all workers after every ``batch_cooldown_size`` successes (0 = off).
+
+        The pause goes through the rate limiter, so it actually stops requests.
+        (Sleeping in the result loop would not: the worker threads keep going.)
+        """
+        if self._batch_cooldown_size <= 0 or success_counter % self._batch_cooldown_size:
+            return
+        cooldown = self._batch_cooldown_secs + random.uniform(0, 10)  # noqa: S311
+        logger.info(
+            "Batch cooldown: pausing all workers %.0fs after %d downloads "
+            "(rate: %.2f req/s, throttles: %d)",
+            cooldown,
+            success_counter,
+            self._rate_limiter.current_rate,
+            self._rate_limiter.throttle_count,
+        )
+        self._rate_limiter.pause(cooldown)
 
     # ------------------------------------------------------------------
     # Batch download
@@ -345,31 +366,9 @@ class DownloadEngine:
                         results.append(result)
                         progress.advance(task_id)
 
-                        # Batch cooldown: pause periodically to avoid sustained load
                         if result.success:
                             success_counter += 1
-                            if (
-                                success_counter > 0
-                                and success_counter % self._batch_cooldown_size == 0
-                            ):
-                                cooldown = self._batch_cooldown_secs + random.uniform(0, 10)
-                                progress.update(
-                                    task_id,
-                                    description=(
-                                        f"[yellow]Cooling down ({cooldown:.0f}s) "
-                                        f"after {success_counter} downloads..."
-                                    ),
-                                )
-                                logger.info(
-                                    "Batch cooldown: pausing %.0fs after %d downloads "
-                                    "(rate: %.2f req/s, throttles: %d)",
-                                    cooldown,
-                                    success_counter,
-                                    self._rate_limiter.current_rate,
-                                    self._rate_limiter.throttle_count,
-                                )
-                                time.sleep(cooldown)
-                                progress.update(task_id, description="Downloading...")
+                            self._maybe_cooldown(success_counter)
             else:
                 futures = {
                     executor.submit(_download_one, asset): asset for asset in work_list
@@ -380,13 +379,7 @@ class DownloadEngine:
 
                     if result.success:
                         success_counter += 1
-                        if (
-                            success_counter > 0
-                            and success_counter % self._batch_cooldown_size == 0
-                        ):
-                            cooldown = self._batch_cooldown_secs + random.uniform(0, 10)
-                            logger.info("Batch cooldown: pausing %.0fs", cooldown)
-                            time.sleep(cooldown)
+                        self._maybe_cooldown(success_counter)
 
         # Summary
         success_count = sum(1 for r in results if r.success)

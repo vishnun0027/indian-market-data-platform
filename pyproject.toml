@@ -44,6 +44,9 @@ line-length = 100
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "W", "UP"]
+# UP042 would turn the `(str, Enum)` classes into StrEnum, which changes what
+# str() returns for asset types/statuses (and so values written to data). Keep as is.
+ignore = ["UP042"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

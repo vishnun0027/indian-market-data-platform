@@ -201,6 +201,7 @@ class TestPushDataset:
         hf = HuggingFaceSync(repo_id="user/dataset", token="hf_test_token")
         result = hf.push_dataset(local_dir=tmp_data_dir, commit_message="Custom sync message")
 
+        assert result == "https://huggingface.co/commit/abc"
         call_kwargs = mock_hf_api.upload_folder.call_args
         assert call_kwargs.kwargs["commit_message"] == "Custom sync message"
 
@@ -249,3 +250,131 @@ class TestDatasetCard:
         assert "float64" in content
         # Check usage example
         assert "user/dataset" in content
+
+
+# ---------------------------------------------------------------------------
+# Incremental pull / conditional push (local sync state)
+# ---------------------------------------------------------------------------
+SHA_A = "a" * 40
+SHA_B = "b" * 40
+
+
+def _write_state(data_dir: Path, sha: str, scope=None, parquet_files: int = 3) -> None:
+    (data_dir / ".hf_sync_state.json").write_text(json.dumps({
+        "repo_id": "user/dataset", "sha": sha,
+        "scope": scope or ["*"], "parquet_files": parquet_files,
+    }))
+
+
+class TestIncrementalPull:
+    """The pull is skipped when the local copy already matches the remote head."""
+
+    @patch("market_data.huggingface.snapshot_download")
+    def test_skips_when_local_matches_remote(self, mock_download, mock_hf_api, tmp_data_dir):
+        mock_hf_api.repo_info.return_value = MagicMock(id="user/dataset", sha=SHA_A)
+        _write_state(tmp_data_dir, SHA_A)
+
+        HuggingFaceSync("user/dataset", "hf_x").pull_dataset(tmp_data_dir)
+
+        mock_download.assert_not_called()
+
+    @patch("market_data.huggingface.snapshot_download")
+    def test_pulls_pinned_revision_when_remote_moved(
+        self, mock_download, mock_hf_api, tmp_data_dir
+    ):
+        mock_hf_api.repo_info.return_value = MagicMock(id="user/dataset", sha=SHA_B)
+        mock_hf_api.list_repo_files.return_value = ["stocks/RELIANCE.parquet"]
+        mock_download.return_value = str(tmp_data_dir)
+        _write_state(tmp_data_dir, SHA_A)
+
+        HuggingFaceSync("user/dataset", "hf_x").pull_dataset(tmp_data_dir)
+
+        assert mock_download.call_args.kwargs["revision"] == SHA_B
+        state = json.loads((tmp_data_dir / ".hf_sync_state.json").read_text())
+        assert state["sha"] == SHA_B
+        assert state["parquet_files"] == 3
+
+    @patch("market_data.huggingface.snapshot_download")
+    def test_force_pulls_anyway(self, mock_download, mock_hf_api, tmp_data_dir):
+        mock_hf_api.repo_info.return_value = MagicMock(id="user/dataset", sha=SHA_A)
+        mock_hf_api.list_repo_files.return_value = ["stocks/RELIANCE.parquet"]
+        mock_download.return_value = str(tmp_data_dir)
+        _write_state(tmp_data_dir, SHA_A)
+
+        HuggingFaceSync("user/dataset", "hf_x").pull_dataset(tmp_data_dir, force=True)
+
+        mock_download.assert_called_once()
+
+    @patch("market_data.huggingface.snapshot_download")
+    def test_pulls_when_local_files_missing(self, mock_download, mock_hf_api, tmp_data_dir):
+        mock_hf_api.repo_info.return_value = MagicMock(id="user/dataset", sha=SHA_A)
+        mock_hf_api.list_repo_files.return_value = ["stocks/RELIANCE.parquet"]
+        mock_download.return_value = str(tmp_data_dir)
+        _write_state(tmp_data_dir, SHA_A, parquet_files=3)
+        (tmp_data_dir / "stocks" / "TCS.parquet").unlink()
+
+        HuggingFaceSync("user/dataset", "hf_x").pull_dataset(tmp_data_dir)
+
+        mock_download.assert_called_once()
+
+    @patch("market_data.huggingface.snapshot_download")
+    def test_partial_state_does_not_cover_full_pull(self, mock_download, mock_hf_api, tmp_data_dir):
+        mock_hf_api.repo_info.return_value = MagicMock(id="user/dataset", sha=SHA_A)
+        mock_hf_api.list_repo_files.return_value = ["forex/USDINR.parquet"]
+        mock_download.return_value = str(tmp_data_dir)
+        _write_state(tmp_data_dir, SHA_A, scope=["forex"], parquet_files=0)
+
+        hf = HuggingFaceSync("user/dataset", "hf_x")
+        hf.pull_dataset(tmp_data_dir, subdirs=["forex"])
+        mock_download.assert_not_called()
+
+        hf.pull_dataset(tmp_data_dir)  # full scope → must pull
+        mock_download.assert_called_once()
+
+    @patch("market_data.huggingface.snapshot_download")
+    def test_full_state_covers_partial_pull(self, mock_download, mock_hf_api, tmp_data_dir):
+        mock_hf_api.repo_info.return_value = MagicMock(id="user/dataset", sha=SHA_A)
+        _write_state(tmp_data_dir, SHA_A)
+
+        HuggingFaceSync("user/dataset", "hf_x").pull_dataset(tmp_data_dir, subdirs=["stocks"])
+
+        mock_download.assert_not_called()
+
+    @patch("market_data.huggingface.snapshot_download")
+    def test_other_repo_state_is_ignored(self, mock_download, mock_hf_api, tmp_data_dir):
+        mock_hf_api.repo_info.return_value = MagicMock(id="other/dataset", sha=SHA_A)
+        mock_hf_api.list_repo_files.return_value = ["stocks/RELIANCE.parquet"]
+        mock_download.return_value = str(tmp_data_dir)
+        _write_state(tmp_data_dir, SHA_A)  # recorded for user/dataset
+
+        HuggingFaceSync("other/dataset", "hf_x").pull_dataset(tmp_data_dir)
+
+        mock_download.assert_called_once()
+
+
+class TestConditionalPush:
+    """Pushes are conditional on the commit the local copy is based on."""
+
+    def test_push_uses_parent_commit_and_records_new_head(self, mock_hf_api, tmp_data_dir):
+        mock_hf_api.repo_info.return_value = MagicMock(id="user/dataset", sha=SHA_A)
+        mock_hf_api.upload_folder.return_value = MagicMock(oid=SHA_B)
+        _write_state(tmp_data_dir, SHA_A)
+
+        HuggingFaceSync("user/dataset", "hf_x").push_dataset(tmp_data_dir)
+
+        kwargs = mock_hf_api.upload_folder.call_args.kwargs
+        assert kwargs["parent_commit"] == SHA_A
+        assert "scheduler_state.json" in kwargs["ignore_patterns"]
+        assert ".hf_sync_state.json" in kwargs["ignore_patterns"]
+        assert set(kwargs["delete_patterns"]) == {"scheduler_state.json", ".hf_sync_state.json"}
+        state = json.loads((tmp_data_dir / ".hf_sync_state.json").read_text())
+        assert state["sha"] == SHA_B
+
+    def test_push_without_state_is_unconditional(self, mock_hf_api, tmp_data_dir):
+        mock_hf_api.repo_info.return_value = MagicMock(id="user/dataset", sha=SHA_A)
+        mock_hf_api.upload_folder.return_value = MagicMock(oid=SHA_B)
+
+        HuggingFaceSync("user/dataset", "hf_x").push_dataset(tmp_data_dir)
+
+        assert "parent_commit" not in mock_hf_api.upload_folder.call_args.kwargs
+        assert not (tmp_data_dir / ".hf_sync_state.json").exists()

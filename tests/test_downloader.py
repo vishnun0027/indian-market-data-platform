@@ -10,7 +10,7 @@ from unittest.mock import MagicMock, patch
 import pandas as pd
 import pytest
 
-from market_data.assets.models import AssetInfo, AssetType, Exchange
+from market_data.assets.models import AssetInfo
 from market_data.downloader.engine import DownloadEngine, DownloadResult
 from market_data.downloader.rate_limiter import RateLimiter
 from market_data.storage.parquet_store import ParquetStore
@@ -182,10 +182,10 @@ class TestDownloadEngine:
         engine = DownloadEngine(store=store, max_workers=1, rate_limit=100.0, retry_attempts=1)
         result = engine.download_single(sample_equity)
 
-        # yfinance should have been called with start=Jan 9
-        if mock_yf_download.called:
-            call_args = mock_yf_download.call_args
-            assert "2024-01-09" in str(call_args)
+        # yfinance must be asked for data starting the day after the last stored date
+        mock_yf_download.assert_called_once()
+        assert mock_yf_download.call_args.kwargs["start"] == "2024-01-09"
+        assert result.error is None
 
 
 class TestThrottleDetection:
@@ -208,3 +208,43 @@ class TestThrottleDetection:
         assert not DownloadEngine._is_throttle_error("no such file")
         assert not DownloadEngine._is_throttle_error("value error")
 
+
+
+class TestCooldown:
+    """Batch cooldowns must actually stop requests, and are off by default."""
+
+    def test_pause_blocks_acquire(self) -> None:
+        limiter = RateLimiter(max_per_second=1000)
+        limiter.acquire()
+        limiter.pause(0.3)
+        start = time.monotonic()
+        limiter.acquire()
+        assert time.monotonic() - start >= 0.28
+
+    def test_pause_does_not_block_caller(self) -> None:
+        limiter = RateLimiter(max_per_second=1000)
+        start = time.monotonic()
+        limiter.pause(5)
+        assert time.monotonic() - start < 0.1
+
+    def test_cooldown_disabled_by_default(self, tmp_path: Path) -> None:
+        from market_data.config import Settings
+
+        assert Settings(_env_file=None).batch_cooldown_size == 0
+        engine = DownloadEngine(store=ParquetStore(tmp_path), batch_cooldown_size=0)
+        with patch.object(engine._rate_limiter, "pause") as pause:
+            for n in range(1, 200):
+                engine._maybe_cooldown(n)
+        pause.assert_not_called()
+
+    def test_cooldown_pauses_limiter_not_main_thread(self, tmp_path: Path) -> None:
+        engine = DownloadEngine(
+            store=ParquetStore(tmp_path), batch_cooldown_size=50, batch_cooldown_secs=30
+        )
+        with patch.object(engine._rate_limiter, "pause") as pause, \
+                patch("market_data.downloader.engine.time.sleep") as sleep:
+            for n in range(1, 101):
+                engine._maybe_cooldown(n)
+        assert pause.call_count == 2
+        assert 30 <= pause.call_args.args[0] <= 40
+        sleep.assert_not_called()

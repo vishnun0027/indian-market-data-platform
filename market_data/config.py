@@ -6,7 +6,6 @@ Auto-creates required data directories on initialization.
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 from pydantic import field_validator
@@ -36,7 +35,7 @@ class Settings(BaseSettings):
     yfinance_threads: int = 2
 
     # --- Anti-blocking ---
-    batch_cooldown_size: int = 50       # Pause after this many downloads
+    batch_cooldown_size: int = 0        # Pause all workers after N downloads (0 = off)
     batch_cooldown_secs: float = 30.0   # Cooldown duration in seconds
 
     # --- HuggingFace Hub ---
@@ -44,12 +43,15 @@ class Settings(BaseSettings):
     hf_token: str = ""                  # Write-access token (HF_TOKEN env var)
     hf_private: bool = False            # Whether the HF dataset repo is private
 
+    # --- Sync ---
+    discover_max_age_days: float = 7.0   # Re-discover when the universe is older (0 = always)
+
     # --- Scheduler (market-data schedule) ---
     sync_timezone: str = "Asia/Kolkata"  # Zone SYNC_TIME is read in (never the host TZ)
     sync_time: str = "06:30"             # HH:MM — before NSE opens, prior day's bar is final
     sync_days: str = "tue,wed,thu,fri,sat"  # Morning after each trading day
     sync_catch_up: bool = True           # On start, run now if the last slot was missed
-    sync_timeout_hours: float = 4.0      # Kill a run that takes longer than this
+    sync_timeout_hours: float = 2.0      # Kill (then retry) a run that takes longer than this
     sync_retries: int = 2                # Extra attempts after a failed run
     sync_retry_wait_secs: float = 300.0  # Wait between attempts (be gentle with yfinance)
     health_port: int = 8080              # Internal /health port (not published)

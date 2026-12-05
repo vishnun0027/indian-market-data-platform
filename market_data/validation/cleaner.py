@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pandas as pd
@@ -109,5 +108,5 @@ class DataCleaner:
                     status="PASSED",
                     details=f"Repaired {repaired_count} OHLC consistency violations",
                 )
-        
+
         return repaired_count

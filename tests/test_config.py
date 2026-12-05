@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import pytest
 
-from market_data.config import Settings, get_settings
+from market_data.config import Settings
+
+# Settings resolves data_dir, and /tmp is a symlink on macOS
+ROOT = Path("/tmp/market_test").resolve()
 
 
 class TestSettings:
@@ -39,12 +41,12 @@ class TestSettings:
     def test_derived_paths(self) -> None:
         """Derived directory paths should be under data_dir."""
         settings = Settings(data_dir="/tmp/market_test")
-        assert settings.stocks_dir == Path("/tmp/market_test/stocks")
-        assert settings.indices_dir == Path("/tmp/market_test/indices")
-        assert settings.commodities_dir == Path("/tmp/market_test/commodities")
-        assert settings.forex_dir == Path("/tmp/market_test/forex")
-        assert settings.metadata_dir == Path("/tmp/market_test/metadata")
-        assert settings.logs_dir == Path("/tmp/market_test/logs")
+        assert settings.stocks_dir == ROOT / "stocks"
+        assert settings.indices_dir == ROOT / "indices"
+        assert settings.commodities_dir == ROOT / "commodities"
+        assert settings.forex_dir == ROOT / "forex"
+        assert settings.metadata_dir == ROOT / "metadata"
+        assert settings.logs_dir == ROOT / "logs"
 
     def test_ensure_directories(self, tmp_path: Path) -> None:
         """ensure_directories should create all required directories."""
@@ -61,9 +63,9 @@ class TestSettings:
     def test_get_asset_dir(self) -> None:
         """get_asset_dir should return the correct directory for each type."""
         settings = Settings(data_dir="/tmp/market_test")
-        assert settings.get_asset_dir("EQUITY") == Path("/tmp/market_test/stocks")
-        assert settings.get_asset_dir("INDEX") == Path("/tmp/market_test/indices")
-        assert settings.get_asset_dir("COMMODITY") == Path("/tmp/market_test/commodities")
+        assert settings.get_asset_dir("EQUITY") == ROOT / "stocks"
+        assert settings.get_asset_dir("INDEX") == ROOT / "indices"
+        assert settings.get_asset_dir("COMMODITY") == ROOT / "commodities"
 
     def test_get_asset_dir_invalid(self) -> None:
         """get_asset_dir should raise ValueError for unknown types."""

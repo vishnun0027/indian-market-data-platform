@@ -6,9 +6,8 @@ from datetime import date
 from pathlib import Path
 
 import pandas as pd
-import pytest
 
-from market_data.assets.models import AssetInfo, AssetType, Exchange
+from market_data.assets.models import AssetInfo
 from market_data.storage.parquet_store import ParquetStore
 
 
