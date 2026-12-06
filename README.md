@@ -4,7 +4,7 @@ Market data ingestion platform for Indian financial markets, built for backtesti
 
 ## Features
 
-- **Asset discovery**: NSE/BSE equities, indices, ETFs, commodities and forex pairs
+- **Asset discovery**: NSE equities, NSE and BSE indices, ETFs, commodities and forex pairs
 - **Incremental download**: resumes from each asset's last date, with parallel workers, rate limiting and automatic slow-down when Yahoo throttles
 - **Parquet storage** with a DuckDB metadata catalog
 - **Validation**: duplicates, OHLC consistency, missing values, volume anomalies, trading-day gaps

@@ -425,7 +425,7 @@ ds = load_dataset("{self._repo_id}", data_dir="stocks")
 ## File Structure
 
 ```
-├── stocks/          # NSE/BSE equities (*.parquet)
+├── stocks/          # NSE equities (*.parquet)
 ├── indices/         # Market indices (*.parquet)
 ├── etfs/            # Exchange-traded funds (*.parquet)
 ├── commodities/     # Commodity futures (*.parquet)

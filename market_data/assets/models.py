@@ -65,11 +65,10 @@ class AssetInfo(BaseModel):
             # yfinance indices use ^ prefix
             index_map = {
                 "NIFTY 50": "^NSEI",
-                "NIFTY NEXT 50": "^NSMIDCP50",
+                "NIFTY NEXT 50": "^NSMIDCP",
                 "NIFTY BANK": "^NSEBANK",
                 "NIFTY IT": "^CNXIT",
-                "NIFTY MIDCAP 50": "^NSMIDCP50",
-                "NIFTY MIDCAP 100": "^NSEMDCP100",
+                "NIFTY MIDCAP 50": "^NSEMDCP50",
                 "INDIA VIX": "^INDIAVIX",
                 "SENSEX": "^BSESN",
             }

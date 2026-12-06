@@ -166,40 +166,33 @@ class AssetDiscovery:
     # BSE equities
     # ------------------------------------------------------------------
     def discover_bse_equities(self) -> list[AssetInfo]:
-        """Discover BSE-listed equities.
+        """BSE equities: intentionally empty.
 
-        BSE API is less stable, so we use a curated seed list of major
-        BSE-only stocks (most large-caps are dual-listed and covered by NSE).
+        The former BSE seed list held 20 stocks that are all listed on NSE too
+        (some under newer names). Stock files are keyed by symbol only, so the
+        .BO and .NS downloads landed in the same file and each day's row came
+        from whichever finished last, mixing BSE volumes (~10x lower) into NSE
+        history. The NSE universe already covers every one of them. Real BSE
+        coverage would need exchange-specific storage keys first.
         """
-        symbols = [
-            "BERGEPAINT", "RAJESHEXPO", "RELAXO", "VGUARD", "CENTURYTEX",
-            "GRSE", "GARDENREACH", "TITAGARH", "IRCON", "RVNL",
-            "RAILTEL", "RITES", "HUDCO", "NCC", "KEC",
-            "KALPATPOWR", "GPPL", "GSPL", "GUJGASLTD", "MGL",
-        ]
-        assets = [
-            AssetInfo(
-                symbol=s,
-                name=s,
-                exchange=Exchange.BSE,
-                asset_type=AssetType.EQUITY,
-            )
-            for s in symbols
-        ]
-        logger.info("Discovered %d BSE equities (seed list)", len(assets))
-        return assets
+        return []
 
     # ------------------------------------------------------------------
     # Indices
     # ------------------------------------------------------------------
     def discover_indices(self) -> list[AssetInfo]:
-        """Return curated list of major Indian market indices."""
+        """Return curated list of major Indian market indices.
+
+        Every ticker here was checked to return daily history from Yahoo.
+        Not included because Yahoo has no usable daily history for them
+        (checked 2026-12): NIFTY MIDCAP 100, SMLCAP 50, SMLCAP 100, PVT BANK,
+        CPSE and GROWSECT 15. ETFs tracking them exist but are not the index.
+        """
         indices = [
             ("NIFTY 50", "^NSEI", "NSE Nifty 50 Index"),
-            ("NIFTY NEXT 50", "^NSMIDCP50", "NSE Nifty Next 50 Index"),
+            ("NIFTY NEXT 50", "^NSMIDCP", "NSE Nifty Next 50 Index"),
             ("NIFTY BANK", "^NSEBANK", "NSE Bank Nifty Index"),
             ("NIFTY IT", "^CNXIT", "NSE Nifty IT Index"),
-            ("NIFTY MIDCAP 100", "^NSEMDCP100", "NSE Nifty Midcap 100 Index"),
             ("INDIA VIX", "^INDIAVIX", "India Volatility Index"),
             ("SENSEX", "^BSESN", "BSE Sensex 30 Index"),
             ("NIFTY PHARMA", "^CNXPHARMA", "NSE Nifty Pharma Index"),
@@ -212,18 +205,13 @@ class AssetDiscovery:
             ("NIFTY PSE", "^CNXPSE", "NSE Nifty PSE Index"),
             ("NIFTY MEDIA", "^CNXMEDIA", "NSE Nifty Media Index"),
             ("NIFTY COMMODITIES", "^CNXCMDT", "NSE Nifty Commodities Index"),
-            ("NIFTY CONSUMPTION", "^CNXCONSUMP", "NSE Nifty Consumption Index"),
-            ("NIFTY CPSE", "^CNXCPSE", "NSE Nifty CPSE Index"),
-            ("NIFTY FIN SERVICE", "^CNXFINANCE", "NSE Nifty Financial Services Index"),
-            ("NIFTY GROWSECT 15", "^CNXGROWTH", "NSE Nifty Growth Sectors 15 Index"),
+            ("NIFTY CONSUMPTION", "^CNXCONSUM", "NSE Nifty Consumption Index"),
+            ("NIFTY FIN SERVICE", "NIFTY_FIN_SERVICE.NS", "NSE Nifty Financial Services Index"),
             ("NIFTY MNC", "^CNXMNC", "NSE Nifty MNC Index"),
             ("NIFTY PSU BANK", "^CNXPSUBANK", "NSE Nifty PSU Bank Index"),
-            ("NIFTY PVT BANK", "^CNXPVTBANK", "NSE Nifty Private Bank Index"),
-            ("NIFTY SMLCAP 50", "^NSESL50", "NSE Nifty Smallcap 50 Index"),
-            ("NIFTY SMLCAP 100", "^NSESL100", "NSE Nifty Smallcap 100 Index"),
-            ("NIFTY SMLCAP 250", "^NSESL250", "NSE Nifty Smallcap 250 Index"),
-            ("NIFTY MIDCAP 50", "^NSMIDCP50", "NSE Nifty Midcap 50 Index"),
-            ("NIFTY MIDCAP 150", "^NSEMIDCP150", "NSE Nifty Midcap 150 Index"),
+            ("NIFTY SMLCAP 250", "NIFTYSMLCAP250.NS", "NSE Nifty Smallcap 250 Index"),
+            ("NIFTY MIDCAP 50", "^NSEMDCP50", "NSE Nifty Midcap 50 Index"),
+            ("NIFTY MIDCAP 150", "NIFTYMIDCAP150.NS", "NSE Nifty Midcap 150 Index"),
         ]
         assets = [
             AssetInfo(
@@ -256,14 +244,14 @@ class AssetDiscovery:
             ("PHARMABEES", "Nippon India ETF Pharma"),
             ("MOM50", "Motilal Oswal Momentum ETF"),
             ("MIDCAPETF", "Nippon India ETF Midcap 150"),
-            ("INFRAETF", "Nippon India ETF Infra BeES"),
+            ("INFRABEES", "Nippon India ETF Infra BeES"),
             ("PSUBNKBEES", "Nippon India ETF PSU Bank"),
-            ("HABORETF", "Groww Nifty EV & New Age Auto ETF"),
+            ("GROWWEV", "Groww Nifty EV & New Age Automotive ETF"),
             ("MON100", "Motilal Oswal NASDAQ 100 ETF"),
             ("MOM100", "Motilal Oswal Midcap 100 ETF"),
             ("LIQUIDBEES", "Nippon India ETF Liquid BeES"),
             ("HNGSNGBEES", "Nippon India ETF Hang Seng"),
-            ("COMMOETF", "Nippon India ETF Commodities"),
+            ("COMMOIETF", "ICICI Prudential Nifty Commodities ETF"),
         ]
         assets = [
             AssetInfo(
@@ -351,8 +339,30 @@ class AssetDiscovery:
         all_assets.extend(self.discover_commodities())
         all_assets.extend(self.discover_forex())
 
+        all_assets = self._dedupe_storage_keys(all_assets)
         logger.info("Total assets discovered: %d", len(all_assets))
         return all_assets
+
+    @staticmethod
+    def _dedupe_storage_keys(assets: list[AssetInfo]) -> list[AssetInfo]:
+        """Drop assets that would write to the same file as an earlier one.
+
+        Files are keyed by (asset type, symbol). Two assets sharing a file
+        (e.g. the same stock on NSE and BSE) silently mix their data, so keep
+        the first (NSE is discovered first) and warn about the rest.
+        """
+        seen: dict[tuple[str, str], AssetInfo] = {}
+        for asset in assets:
+            key = (asset.asset_type.value, asset.safe_filename)
+            if key in seen:
+                logger.warning(
+                    "Skipping %s (%s): same storage file as %s (%s)",
+                    asset.symbol, asset.yfinance_ticker,
+                    seen[key].symbol, seen[key].yfinance_ticker,
+                )
+                continue
+            seen[key] = asset
+        return list(seen.values())
 
     def save_universe(self, assets: list[AssetInfo], metadata_dir: Path) -> Path:
         """Persist the asset universe to a Parquet file.
