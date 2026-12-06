@@ -128,6 +128,20 @@ class DuckDBCatalog:
             self.upsert_asset(asset)
         logger.info("Upserted %d assets into catalog", len(assets))
 
+    def ensure_assets(self, assets: list[AssetInfo]) -> int:
+        """Insert any of ``assets`` not yet in the catalog; return how many were added.
+
+        download_log and validation_log reference assets(symbol), so every
+        asset must be registered before its downloads/validations are logged.
+        Discovery does this, but a fresh catalog (e.g. a new server whose asset
+        universe was pulled from Hugging Face) has not run discovery yet.
+        """
+        known = {row[0] for row in self._conn.execute("SELECT symbol FROM assets").fetchall()}
+        missing = [a for a in assets if a.symbol not in known]
+        if missing:
+            self.upsert_assets(missing)
+        return len(missing)
+
     def get_asset(self, symbol: str) -> dict[str, Any] | None:
         """Retrieve an asset record by symbol."""
         result = self._conn.execute(

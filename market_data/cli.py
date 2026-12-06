@@ -159,6 +159,8 @@ def download(
         )
         assets.append(asset)
 
+    catalog.ensure_assets(assets)  # logs below reference assets(symbol)
+
     # Filter by symbols if specified
     if symbols:
         symbol_set = {s.strip().upper() for s in symbols.split(",")}
@@ -282,6 +284,8 @@ def validate(
         )
         assets.append(asset)
 
+    catalog.ensure_assets(assets)  # logs below reference assets(symbol)
+
     # Filter
     if symbols:
         symbol_set = {s.strip().upper() for s in symbols.split(",")}
@@ -355,6 +359,8 @@ def clean(
             yfinance_ticker=row.get("yfinance_ticker", ""),
         )
         assets.append(asset)
+
+    catalog.ensure_assets(assets)  # logs below reference assets(symbol)
 
     # Filter
     if symbols:
@@ -640,6 +646,10 @@ def sync(
             yfinance_ticker=row.get("yfinance_ticker", ""),
         )
         dl_assets.append(asset)
+
+    # Discovery may have been skipped: make sure the catalog knows every asset
+    # before downloads are logged against it (download_log has a foreign key).
+    catalog.ensure_assets(dl_assets)
 
     if asset_type:
         dl_assets = [a for a in dl_assets if a.asset_type.value == asset_type.upper()]
