@@ -20,6 +20,8 @@ services:
     env_file:
       - path: .env
         required: true
+      - path: ../healthchecks.env   # HC_PING_KEY for failure alerts, shared by all apps
+        required: false
     environment:
       DATA_DIR: /app/data      # fixed inside the container; ignore any host path in .env
     volumes:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 import urllib.error
@@ -76,6 +77,17 @@ class TestSlots:
 
 
 class TestRuns:
+    @pytest.mark.parametrize(("command", "status"), [(OK, 0), (FAIL, 1)])
+    def test_result_is_reported(self, tmp_path, monkeypatch, command, status):
+        urls = []
+        monkeypatch.setenv("HC_PING_KEY", "key")
+        monkeypatch.setattr(
+            "market_data.scheduler.urllib.request.urlopen",
+            lambda url, timeout: urls.append(url) or io.BytesIO(),
+        )
+        _sched(tmp_path, command, retries=1).run_sync()
+        assert urls == [f"https://hc-ping.com/key/market-data-sync/{status}"]
+
     def test_success_persists_state(self, tmp_path):
         s = _sched(tmp_path, OK)
         s.run_sync()

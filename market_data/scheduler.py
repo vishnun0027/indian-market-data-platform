@@ -15,10 +15,12 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import signal
 import subprocess
 import sys
 import threading
+import urllib.request
 from dataclasses import asdict, dataclass
 from datetime import datetime, time, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -26,6 +28,22 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 logger = logging.getLogger("market_data.scheduler")
+
+
+def ping_healthchecks(status: int) -> None:
+    """Report a finished sync (0 = success) to Healthchecks.io if HC_PING_KEY is set."""
+    key = os.getenv("HC_PING_KEY")
+    if not key:
+        return
+    base = os.getenv("HC_PING_URL", "https://hc-ping.com")
+    for _ in range(3):
+        try:
+            urllib.request.urlopen(f"{base}/{key}/market-data-sync/{status}", timeout=10).close()
+            return
+        except Exception as exc:  # noqa: BLE001 — a failed ping must never affect the sync
+            # Only the error type: the URL contains the ping key
+            logger.warning("Healthchecks ping failed: %s", type(exc).__name__)
+
 
 _DAY_NAMES = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
 
@@ -189,11 +207,13 @@ class Scheduler:
                 last_success=self._now().isoformat(),
             )
             logger.info("Sync succeeded")
+            ping_healthchecks(0)
         elif self._stop.is_set():
             self._update(running=False)  # shutdown: don't mark as failed
         else:
             self._update(running=False, last_result="failed", last_error=error)
             logger.error("Sync failed after %d attempt(s): %s", self.retries + 1, error)
+            ping_healthchecks(1)
 
     def _missed_last_slot(self) -> bool:
         if not self.state.last_success:
